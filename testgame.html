@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Basic Snake HTML Game</title>
+  <meta charset="UTF-8">
+  <style>
+  html, body {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    background: black;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Courier New', Courier, monospace;
+  }
+
+  #score-board {
+    color: white;
+    font-size: 24px;
+    margin-bottom: 20px;
+    text-align: center;
+  }
+
+  canvas {
+    border: 1px solid white;
+  }
+  </style>
+</head>
+<body>
+
+<div id="score-board">
+  分數: <span id="score">0</span> | 最高分數: <span id="high-score">0</span>
+</div>
+
+<canvas width="400" height="400" id="game"></canvas>
+<script>
+var canvas = document.getElementById('game');
+var context = canvas.getContext('2d');
+
+var scoreEl = document.getElementById('score');
+var highScoreEl = document.getElementById('high-score');
+
+var grid = 16;
+var count = 0;
+var score = 0;
+var highScore = 0;
+
+var snake = {
+  x: 160,
+  y: 160,
+  dx: grid,
+  dy: 0,
+  cells: [],
+  maxCells: 4
+};
+var apple = {
+  x: 320,
+  y: 320
+};
+
+// --- 新增：Web Audio API 音效產生器 ---
+var audioCtx = null;
+
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+}
+
+// 吃到蘋果的音效（清脆上升音）
+function playEatSound() {
+  initAudio();
+  if (!audioCtx) return;
+
+  var osc = audioCtx.createOscillator();
+  var gain = audioCtx.createGain();
+  
+  osc.type = 'triangle'; // 復古的三角波
+  osc.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5 音高
+  osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.1); // 快速升到 A5
+  
+  gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15); // 漸弱
+  
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.15);
+}
+
+// 撞到自己的音效（低沉爆炸音）
+function playGameOverSound() {
+  initAudio();
+  if (!audioCtx) return;
+
+  var osc = audioCtx.createOscillator();
+  var gain = audioCtx.createGain();
+  
+  osc.type = 'sawtooth'; // 鋸齒波，聽起來比較震撼
+  osc.frequency.setValueAtTime(150, audioCtx.currentTime); 
+  osc.frequency.linearRampToValueAtTime(40, audioCtx.currentTime + 0.4); // 音高往下掉
+  
+  gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+  
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.4);
+}
+// ------------------------------------
+
+function getRandomInt(min, max) {
+  return Math.floor(Math.random() * (max - min)) + min;
+}
+
+function loop() {
+  requestAnimationFrame(loop);
+
+  if (++count < 4) {
+    return;
+  }
+
+  count = 0;
+  context.clearRect(0,0,canvas.width,canvas.height);
+
+  snake.x += snake.dx;
+  snake.y += snake.dy;
+
+  if (snake.x < 0) {
+    snake.x = canvas.width - grid;
+  }
+  else if (snake.x >= canvas.width) {
+    snake.x = 0;
+  }
+
+  if (snake.y < 0) {
+    snake.y = canvas.height - grid;
+  }
+  else if (snake.y >= canvas.height) {
+    snake.y = 0;
+  }
+
+  snake.cells.unshift({x: snake.x, y: snake.y});
+
+  if (snake.cells.length > snake.maxCells) {
+    snake.cells.pop();
+  }
+
+  // 畫蘋果
+  context.fillStyle = 'red';
+  context.fillRect(apple.x, apple.y, grid-1, grid-1);
+
+  // 畫蛇
+  context.fillStyle = 'green';
+  snake.cells.forEach(function(cell, index) {
+
+    context.fillRect(cell.x, cell.y, grid-1, grid-1);
+
+    // 蛇吃到蘋果
+    if (cell.x === apple.x && cell.y === apple.y) {
+      snake.maxCells++;
+      
+      score++;
+      scoreEl.textContent = score;
+
+      // 觸發吃到蘋果音效
+      playEatSound();
+
+      apple.x = getRandomInt(0, 25) * grid;
+      apple.y = getRandomInt(0, 25) * grid;
+    }
+
+    // 檢查碰撞（遊戲結束）
+    for (var i = index + 1; i < snake.cells.length; i++) {
+
+      if (cell.x === snake.cells[i].x && cell.y === snake.cells[i].y) {
+        
+        // 觸發遊戲結束音效
+        playGameOverSound();
+
+        if (score > highScore) {
+          highScore = score;
+          highScoreEl.textContent = highScore;
+        }
+
+        score = 0;
+        scoreEl.textContent = score;
+
+        snake.x = 160;
+        snake.y = 160;
+        snake.cells = [];
+        snake.maxCells = 4;
+        snake.dx = grid;
+        snake.dy = 0;
+
+        apple.x = getRandomInt(0, 25) * grid;
+        apple.y = getRandomInt(0, 25) * grid;
+      }
+    }
+  });
+}
+
+document.addEventListener('keydown', function(e) {
+  // 啟動音效環境（瀏覽器安全機制要求必須由使用者點擊或按鍵觸發）
+  initAudio();
+
+  if (e.which === 37 && snake.dx === 0) {
+    snake.dx = -grid;
+    snake.dy = 0;
+  }
+  else if (e.which === 38 && snake.dy === 0) {
+    snake.dy = -grid;
+    snake.dx = 0;
+  }
+  else if (e.which === 39 && snake.dx === 0) {
+    snake.dx = grid;
+    snake.dy = 0;
+  }
+  else if (e.which === 40 && snake.dy === 0) {
+    snake.dy = grid;
+    snake.dx = 0;
+  }
+});
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
